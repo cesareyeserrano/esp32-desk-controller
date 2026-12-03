@@ -273,6 +273,37 @@ standing hours**, so the sitting threshold is the one that should be tight.
 | Sitting | **30 min** | The best-supported interval for interrupting sedentary time |
 | Standing | **45 min** | Comfortably under the hour of continuous static standing |
 
+#### Not one number any more: bands and an arrival grace (2026-10-14)
+
+Asked for by the owner: *"in the mornings give it more time before the changes
+start... could we study making it less linear"*.
+
+| Band | Sitting | Standing |
+|---|---|---|
+| First **90 min** after arriving | nothing moves | nothing moves |
+| Until 12:00 | **45 min** | 45 min |
+| 12:00 to 19:00 | **30 min** | 45 min |
+| From 19:00 | nothing moves | nothing moves |
+
+Arrival is stamped into `input_datetime.escritorio_llegada` by
+`automation.escritorio_marca_llegada`, on the first presence of the day between
+04:00 and 12:00, requiring **5 continuous minutes** of presence and the phone at
+home. A fixed hour would not do: measured arrivals run from 05:52 to 10:50.
+
+**Measured basis:** over 30 days the first reminder landed a median of 62 min
+after arriving, but **32-35 min on 6 of the last 10 days**; 14 reminders a day;
+and after 18:00 his own posture runs are 22-23 min, so the reminder adds
+nothing. The bands remove **16 of 153 system-driven changes, 10%**, almost all
+outside 12:00-19:00, which holds 58% of them.
+
+⚠️ **The morning 45 min departs from the published guidance** of breaking
+sitting every ~30 min, deliberately, in exchange for not nagging at the start of
+the day. The afternoon, where most of the activity is, keeps the 30.
+
+⚠️ **The card's sensor replicates all of this**, bands included. It picks the
+threshold when it renders, so a sitting run at 11:50 shows the morning rule and
+corrects itself at 12:00.
+
 At roughly 8 hours of work this lands near **4 h standing**, the upper end of
 the consensus target.
 

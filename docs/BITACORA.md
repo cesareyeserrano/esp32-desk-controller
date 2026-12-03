@@ -65,6 +65,80 @@ código.
 
 ---
 
+## 2026-10-14 — Los umbrales dejan de ser un número fijo: franjas y margen de llegada
+
+> *"en las mañanas darle más tiempo antes de que empiecen... podríamos estudiar
+> que no sea tan lineal"*
+
+### Medido antes de decidir (30 días de detalle, 7 semanas de resumen)
+
+| | |
+|---|---|
+| Llegada → primer aviso | mediana **62 min**, pero **32-35 min en 6 de los últimos 10 días** |
+| Avisos al día | mediana **14**, máximo 19 |
+| Cambios de postura reales | **187** en 30 días, **82% los hace el sistema** |
+| De pie | **5.5 h/día** de mediana semanal, 41-48% del tiempo, estable 7 semanas |
+| Sus periodos tras las 18:00 | 22-23 min: a esa hora se mueve solo, el aviso sobra |
+
+⚠️ **Un primer conteo dio 51% automático y era falso:** contaba como "uso del
+mando" los parpadeos de 3 s tras frenar. Rehecho sobre cambios reales de
+postura, clasificando por si hubo disparo en los 5 min previos: **82%**.
+
+**Alcance del histórico:** detalle 30 días (el `recorder` purga ahí); resumen
+diario desde el 24-25 de agosto en las estadísticas de largo plazo, que no se
+purgan. InfluxDB sigue sin entidades, así que no hay nada anterior.
+
+### Las reglas nuevas
+
+| Franja | Sentado | De pie |
+|---|---|---|
+| 90 min desde la llegada | nada | nada |
+| Hasta las 12:00 | 45 min | 45 min |
+| 12:00-19:00 | 30 min | 45 min |
+| Desde las 19:00 | nada | nada |
+
+La llegada la marca `automation.escritorio_marca_llegada` en
+`input_datetime.escritorio_llegada`, con la primera presencia del día entre las
+04:00 y las 12:00. **Una hora fija no servía:** sus llegadas van de las 05:52 a
+las 10:50.
+
+**Coste medido:** quita 16 de 153 cambios del sistema (**10%, medio al día**),
+casi todos fuera de la franja 12:00-19:00, que concentra el 58%.
+
+### La revisión adversarial: un bloqueante rechazado y dos aceptados
+
+⚠️ **Rechazado, con pruebas:** decía que `ini | as_datetime | as_local`
+interpreta la hora guardada como UTC y que el margen nunca bloquearía. Dos
+evidencias en contra: el código de HA pone la **zona local** a una hora sin zona
+(`as_local`, rama `tzinfo is None`), y la condición vieja usa ese mismo idioma
+y está medida funcionando (de pie dispara a los 47 min, no a los 30, y la
+tarjeta acierta la hora al minuto).
+
+**Aceptados y arreglados:**
+
+1. Un parpadeo del mmWave a las 04:10 marcaba la llegada y gastaba el margen.
+   Ahora la marca exige **5 min continuos** de presencia y el GPS en casa.
+2. Un valor ilegible en el ayudante dejaba **mudos los dos recordatorios** por
+   error de plantilla. El margen pasa a leer el atributo `timestamp`, que no se
+   parsea.
+
+### Un descuido mío al reiniciar
+
+Usé la ventana del flasheo (20 s tras el tic `/5`) en vez de la del reinicio
+(140 s), que existe justo porque un recordatorio puede estar en su espera de
+110 s y el `recorder` tarda 30 s en confirmarlo. **No hubo daño**: el
+recordatorio de las 10:30 había terminado a las 10:31:52. Pero la ventana buena
+es la de 140 s.
+
+### Estado
+
+`check_config` válido, reiniciado a las 10:35 y verificado: la tarjeta ya
+calcula con las franjas (*"bajarás a las 11:22 am"* con postura de pie desde
+las 10:32:40). **Hoy no hay margen de llegada**, porque el ayudante nació con la
+fecha de hoy a las 00:00; la primera marca real será mañana.
+
+---
+
 ## 2026-09-30 — El arreglo, verificado en campo; y 80 minutos de pie por el sensor
 
 **Verificado el [ADR-035](DECISIONS.md) en un viaje real**, con el firmware
