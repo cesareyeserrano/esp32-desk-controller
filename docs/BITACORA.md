@@ -6,6 +6,65 @@
 
 ---
 
+## 2026-12-02 — El ESP32 pasa a la red IoT, con la anterior como respaldo
+
+> *"necesito cambiar la red del esp... solo necesito mandarla por la red IoT"*
+
+**Cambiar de red era la única operación capaz de dejar el aparato inalcanzable**
+y obligar al cable USB, la maniobra que evita el [ADR-019](DECISIONS.md). El
+firmware tenía una sola red y ningún plan B.
+
+### Medido antes de tocar nada
+
+El propietario conectó el Mac a la red IoT: cogió `192.168.1.32`, **la misma
+subred**, y alcanzó Ultron en SSH, MQTT y HTTP. **Esa SSID está puenteada a la
+LAN, sin aislamiento**, así que el cambio no rompe MQTT. Era la duda que podía
+dejar el escritorio con WiFi y sin Home Assistant.
+
+### Lo que se añadió al firmware
+
+- **Dos redes.** `WIFI_SSID` (la IoT) y `WIFI_SSID_ALT` (la anterior, de
+  respaldo). Si la principal no conecta en **30 s**, prueba la otra, alternando.
+- **Asociarse no es tener servicio.** Si hay WiFi pero **15 min sin broker**,
+  también cambia de red. Hallazgo de la revisión, y es el agujero que de verdad
+  importaba: conectado y sin Home Assistant es igual de inalcanzable.
+- **Entidad nueva "Red WiFi"**, para saber desde HA en cuál está. ⚠️ Solo se
+  actualiza cuando hay broker: si acaba en una red sin Home Assistant, seguirá
+  mostrando la última que sí funcionaba, y el aparato aparecerá desconectado.
+- Un corte a mitad de viaje ya no provoca un cambio de red al terminar, y el
+  reloj del respaldo arranca en `setup()` (dos hallazgos más de la revisión).
+
+### La subida: tres intentos, ninguno dañino
+
+| Intento | Qué pasó |
+|---|---|
+| Mac, por la IoT | Cortado al **13%**, con la latencia al ESP32 entre 10 y **344 ms** |
+| Desde Ultron (cable) | Autenticó y falló: el ESP32 no pudo conectarse de vuelta al puerto que abre `espota`, probablemente cortafuegos |
+| Mac, red ya estable (12-21 ms) | **100%** |
+
+**Ninguno dejó el aparato a medias**, que es la garantía del
+[ADR-034](DECISIONS.md): la imagen va a la partición inactiva.
+
+### Verificado
+
+Conectado a las 19:23:26 **a la red principal** (comprobado comparando la SSID
+publicada contra `secrets.h`), misma IP `192.168.1.15` por el puenteo, bus al
+0.70-0.74%. Y la cadena completa: a las 19:27:41, con *Refrescar altura* desde
+HA, el display despertó y la altura volvió (117).
+
+### Credenciales
+
+`secrets.h` sigue sin versionarse y **ninguna credencial aparece en el
+historial de commits** (buscado por contenido en todos los commits). Se añadió
+`secrets.h.bak*` al `.gitignore`: una copia mía había quedado dentro del
+repositorio, que es público, y el patrón solo cubría `secrets.h`. Copia borrada.
+
+**No se escribe ADR:** la decisión es reversible, no toca el montaje físico y no
+descarta ninguna alternativa; queda explicada aquí y en los comentarios del
+código.
+
+---
+
 ## 2026-09-30 — El arreglo, verificado en campo; y 80 minutos de pie por el sensor
 
 **Verificado el [ADR-035](DECISIONS.md) en un viaje real**, con el firmware

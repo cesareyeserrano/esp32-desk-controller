@@ -1,6 +1,7 @@
 # --- Credenciales -------------------------------------------------------
 # WiFi y MQTT. La plantilla versionada es firmware/desk_sniffer/secrets.h.example
 secrets.h
+secrets.h.bak*   # copias de seguridad: llevan las mismas credenciales
 
 # --- Copias de trabajo --------------------------------------------------
 # Git es el historial; estas copias son andamiaje local.

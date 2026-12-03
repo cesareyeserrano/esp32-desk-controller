@@ -188,6 +188,22 @@ CLI="/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/
   --upload-field password=<OTA_PASSWORD> firmware/desk_sniffer
 ```
 
+**Two networks since 2026-12-02.** `WIFI_SSID` is the one it should be on and
+`WIFI_SSID_ALT` the fallback: if the first does not connect within 30 s, or
+connects but goes 15 min without reaching the broker, it switches and keeps
+alternating. That is what makes changing network a software operation instead of
+a cable one. Which network it ended on is published as the **Red WiFi** entity —
+but only while the broker answers, so after a migration to a network without
+Home Assistant it names the last network that worked, with the device shown as
+disconnected.
+
+⚠️ **Upload over a stable path.** On 2026-12-02 an upload from a laptop joined to
+a different SSID broke at 13% with latency spiking to 344 ms, and one from the Pi
+authenticated but failed because the ESP32 could not connect back to the port
+`espota` opens (a firewall, most likely). The retry from the laptop once latency
+was 12-21 ms went through at 100%. A failed upload is harmless — the image goes
+to the inactive partition — but check the latency first.
+
 ⚠️ **The update is refused while the desk is moving**
 ([ADR-034](../docs/DECISIONS.md)): rebooting opens the channels, and opening a
 contact does not stop continuous travel.

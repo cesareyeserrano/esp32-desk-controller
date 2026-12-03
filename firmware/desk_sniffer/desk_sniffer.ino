@@ -1143,6 +1143,10 @@ static void publishDiscovery() {
   publishOne("sensor", "bus_transacciones", "Bus transacciones", "bus_transacciones", NULL, NULL, "1", "diag");
   publishOne("sensor", "rssi", "WiFi RSSI", "rssi", "dBm", "signal_strength", "1", "diag");
   publishOne("sensor", "ip", "IP", "ip", NULL, NULL, NULL, "diag");
+  // Which network it ended up on. With two SSIDs configured, any drop longer
+  // than 30 s can migrate the device, and without this nobody can tell from
+  // Home Assistant (review finding 2).
+  publishOne("sensor", "red", "Red WiFi", "red", NULL, NULL, NULL, "diag");
   // Seconds since somebody last touched the handset. Lets an automation stay
   // out of the way ("do not move if it was used in the last hour").
   publishOne("sensor", "uso_manual", "Uso manual hace", "uso_manual", "s", "duration", "1", NULL);
@@ -1275,6 +1279,7 @@ static void publishState() {
   g_mqtt.publish(topic("rssi").c_str(), b, true);
 
   g_mqtt.publish(topic("ip").c_str(), WiFi.localIP().toString().c_str(), true);
+  g_mqtt.publish(topic("red").c_str(), WiFi.SSID().c_str(), true);
 
   // Always published, even before the handset has been touched once. It used
   // to publish only after the first press, so after any reboot the entity did
@@ -1596,6 +1601,66 @@ static void runPendingCmd() {
 
 // Never blocks for long: one attempt every 10 s at most, so a dead broker
 // cannot stall the capture loop.
+// Two networks, the second one a fallback. Moving the ESP32 to another network
+// is the one change that can leave it unreachable, and then the only way back
+// is the USB cable -- the manoeuvre ADR-019 exists to avoid, because it puts
+// the probe on a live bus. So: try the chosen network, and if it does not
+// connect within WIFI_TRY_MS, try the other one, alternating for ever. A wrong
+// password or a network that is not up yet costs 30 s, not a cable.
+//
+// Added 2026-12-02 to move the desk onto the IoT network. Once it is verified
+// there, the fallback can go away -- or stay, since it costs nothing.
+#ifdef WIFI_SSID_ALT
+static const uint32_t WIFI_TRY_MS = 30000;
+// Review of this very change: associating is not having service. If the chosen
+// network admits us but does not route to the broker, the device sits there for
+// ever with WiFi and no Home Assistant -- unreachable in every way that matters.
+// So the other network is also tried after this long without a single MQTT
+// connection. Generous on purpose: a broker that is simply down (it happened on
+// 2026-11-17) should not have us hopping networks every few minutes.
+static const uint32_t WIFI_MQTT_GRACE_MS = 900000;   // 15 min
+static uint8_t  g_wifiIdx     = 0;    // 0 = WIFI_SSID, 1 = WIFI_SSID_ALT
+static uint32_t g_wifiTryMs   = 0;
+static uint32_t g_wifiMqttMs  = 0;    // last time MQTT was connected
+
+static void wifiBeginCurrent() {
+  if (g_wifiIdx == 0) WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  else                WiFi.begin(WIFI_SSID_ALT, WIFI_PASSWORD_ALT);
+  g_wifiTryMs = millis();
+  Serial.printf("\n[WiFi: probando la red %u]\n", (unsigned)(g_wifiIdx + 1));
+}
+
+// Called from the main loop on EVERY pass, but it only ever switches network
+// when idle: WiFi.disconnect()/begin() can block ~100 ms, and during a travel
+// every blocked millisecond is unsupervised movement (the same reason
+// mqttEnsure is gated on idle). The clock is kept up to date while moving so a
+// drop mid-travel does not look, once the trip ends, like 30 s of failure and
+// trigger an immediate switch (review finding 3).
+static void wifiEnsure(bool idle) {
+  if (WiFi.status() == WL_CONNECTED) {
+    g_wifiTryMs = millis();
+    if (g_mqtt.connected()) g_wifiMqttMs = millis();
+    if (idle && !g_otaBusy &&
+        (uint32_t)(millis() - g_wifiMqttMs) > WIFI_MQTT_GRACE_MS) {
+      Serial.println("\n[WiFi: 15 min sin broker en esta red; pruebo la otra]");
+      g_wifiMqttMs = millis();          // no volver a saltar hasta otros 15 min
+      g_wifiIdx ^= 1;
+      WiFi.disconnect();
+      wifiBeginCurrent();
+    }
+    return;
+  }
+  if (!idle) return;
+  if ((uint32_t)(millis() - g_wifiTryMs) < WIFI_TRY_MS) return;
+  g_wifiIdx ^= 1;
+  WiFi.disconnect();
+  wifiBeginCurrent();
+}
+#else
+static void wifiBeginCurrent() { WiFi.begin(WIFI_SSID, WIFI_PASSWORD); }
+static void wifiEnsure(bool idle) { (void)idle; }
+#endif
+
 static void mqttEnsure() {
   if (WiFi.status() != WL_CONNECTED) return;
   if (g_mqtt.connected()) return;
@@ -1656,7 +1721,13 @@ void setup() {
   // Blocking here would delay the capture for no reason.
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);          // sleep adds latency and buys nothing on USB
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  wifiBeginCurrent();
+#ifdef WIFI_SSID_ALT
+  // The MQTT grace starts now, not at 0: otherwise a WiFi that associates
+  // later than 15 min of uptime finds the grace already expired and switches
+  // network before mqttEnsure gets a single attempt (review finding a).
+  g_wifiMqttMs = millis();
+#endif
   ArduinoOTA.setHostname(DEVICE_ID);
   ArduinoOTA.setPassword(OTA_PASSWORD);
   ArduinoOTA.onStart([]() {
@@ -1744,6 +1815,7 @@ void loop() {
   // Round-2 review: connect() blocks up to the socket timeout and publishState
   // is a dozen blocking TCP writes; during a travel every blocked second is
   // 0.68 cm of unsupervised movement. While the desk moves, the radio waits.
+  wifiEnsure(g_motion == MOTION_IDLE);   // la otra red si esta no da servicio
   if (g_motion == MOTION_IDLE) {
     mqttEnsure();
     if (g_mqtt.connected()) {
